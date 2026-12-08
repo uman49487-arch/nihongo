@@ -1,0 +1,68 @@
+# Builds the Expo app inside nihongo-master.zip as a web app
+# and publishes it to https://uman49487-arch.github.io/nihongo/
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip app
+        run: |
+          mkdir app
+          unzip -q nihongo-master.zip -d app
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set web base path to /nihongo
+        working-directory: app
+        run: |
+          node -e "const f='app.config.ts';const fs=require('fs');let s=fs.readFileSync(f,'utf8');if(!s.includes('baseUrl'))s=s.replace('typedRoutes: true,','typedRoutes: true, baseUrl: \"/nihongo\",');fs.writeFileSync(f,s)"
+
+      - name: Install
+        working-directory: app
+        run: npx -y pnpm@9.12.0 install --frozen-lockfile
+
+      - name: Export web build
+        working-directory: app
+        env:
+          CI: "1"
+        # NativeWind sometimes fails on the first run while it creates its cache, so retry once
+        run: npx expo export --platform web || npx expo export --platform web
+
+      - name: Add 404 page and disable Jekyll
+        working-directory: app/dist
+        run: |
+          cp "+not-found.html" 404.html
+          touch .nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
